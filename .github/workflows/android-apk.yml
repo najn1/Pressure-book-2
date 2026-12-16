@@ -1,3 +1,4 @@
+
 name: Android APK
 
 on:
@@ -16,7 +17,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: PressureDiary
+        working-directory: PressureDiary-2.1.0-source/PressureDiary
 
     steps:
       - name: Checkout repository
@@ -33,9 +34,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-         
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
       - name: Make Gradle executable
         run: chmod +x ./gradlew
 
@@ -48,7 +50,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: PressureDiary-debug-apk
-          path: PressureDiary/app/build/outputs/apk/debug/app-debug.apk
+          name: PressureDiary-2.1.0-debug-apk
+          path: PressureDiary-2.1.0-source/PressureDiary/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
