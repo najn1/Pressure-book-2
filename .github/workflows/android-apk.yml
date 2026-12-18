@@ -13,12 +13,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+defaults:
+  run:
+    working-directory: PressureDiary-2.6-source
 
-    defaults:
-      run:
-        working-directory: PressureDiary-2.6-source/PressureDiary
-
-    steps:
+   steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
