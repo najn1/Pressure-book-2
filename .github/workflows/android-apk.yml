@@ -1,57 +1,163 @@
-name: Android APK
+
+name: Pressure Diary - Android APK
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+
   pull_request:
-    branches: [main]
+    branches:
+      - main
+
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
+    name: Build Pressure Diary APK
     runs-on: ubuntu-latest
-defaults:
-  run:
-    working-directory: PressureDiary-2.6-source
 
-   steps:
+    steps:
+
+      # 1. Download repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Inspect repository
+      - name: Inspect project structure
+        shell: bash
+        run: |
+          echo "Repository:"
+          pwd
+          ls -la
+
+          echo "Gradle project files:"
+          find . -maxdepth 7 \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path '*/.gradle/*' \
+            -print
+
+      # 3. Find Gradle project automatically
+      - name: Locate Gradle project
+        id: project
+        shell: bash
+        run: |
+          PROJECT_DIR=""
+
+          while IFS= read -r FILE; do
+            CANDIDATE=$(dirname "$FILE")
+
+            if [ -f "$CANDIDATE/gradlew" ]; then
+              PROJECT_DIR="$CANDIDATE"
+              break
+            fi
+          done < <(
+            find . -maxdepth 7 \
+              \( -name settings.gradle -o -name settings.gradle.kts \) \
+              -not -path '*/.gradle/*' | sort
+          )
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "::error::Gradle project with gradlew was not found"
+            exit 1
+          fi
+
+          echo "Project directory: $PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+      # 4. Set up Java 17
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      # 5. Set up Gradle
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # 6. Set up Android SDK
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools
 
+      # 7. Install Android SDK
       - name: Install Android SDK packages
-        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+        shell: bash
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
-      - name: Make Gradle executable
-        run: chmod +x ./gradlew
+      # 8. Accept Android SDK licenses
+      - name: Accept Android licenses
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses || true
 
-      - name: Run tests
-        run: ./gradlew testDebugUnitTest
+      # 9. Prepare Gradle
+      - name: Prepare Gradle
+        working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --version
 
-      - name: Build APK
-        run: ./gradlew assembleDebug
+      # 10. Run unit tests
+      - name: Run unit tests
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          ./gradlew testDebugUnitTest --stacktrace
 
-      - name: Upload APK
+      # 11. Build debug APK
+      - name: Build Debug APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          ./gradlew assembleDebug --stacktrace
+
+      # 12. Verify APK
+      - name: Verify APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "::error::APK file not found"
+            find . -path "*/build/outputs/apk/*" -type f
+            exit 1
+          fi
+
+          echo "APK successfully created"
+          ls -lh "$APK"
+
+          sha256sum "$APK"
+
+      # 13. Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PressureDiary-2.6-debug-apk-NOT-for-updates
-          path: PressureDiary-2.6-source/PressureDiary/app/build/outputs/apk/debug/app-debug.apk
+          name: PressureDiary-2.6-APK
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
+      # 14. Build summary
+      - name: Build summary
+        if: success()
+        shell: bash
+        run: |
+          echo "## Pressure Diary APK Build" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Status: SUCCESS" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Android SDK: 36" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Java: 17" >> "$GITHUB_STEP_SUMMARY"
+          echo "- APK: Pressure Diary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Artifact: PressureDiary-2.6-APK" >> "$GITHUB_STEP_SUMMARY"
