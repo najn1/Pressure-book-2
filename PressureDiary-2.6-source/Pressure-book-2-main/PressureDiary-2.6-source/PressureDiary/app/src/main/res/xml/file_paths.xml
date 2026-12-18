@@ -1,0 +1,7 @@
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Временные снимки тонометра; удаляются сразу после распознавания. -->
+    <cache-path name="scan" path="scan/" />
+    <!-- Скачанное обновление приложения; передаётся системному установщику. -->
+    <cache-path name="updates" path="updates/" />
+    <cache-path name="shared_reports" path="." />
+</paths>
