@@ -17,7 +17,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: PressureDiary-2.1.5-source/PressureDiary
+        working-directory: PressureDiary-2.6-source/PressureDiary
 
     steps:
       - name: Checkout repository
@@ -52,7 +52,8 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: PressureDiary-2.1.5-debug-apk
-          path: PressureDiary-2.1.5-source/PressureDiary/app/build/outputs/apk/debug/app-debug.apk
+          name: PressureDiary-2.6-debug-apk-NOT-for-updates
+          path: PressureDiary-2.6-source/PressureDiary/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
