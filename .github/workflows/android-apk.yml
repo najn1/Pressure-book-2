@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: pressure-diary-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -34,17 +34,17 @@ jobs:
       - name: Inspect project structure
         shell: bash
         run: |
-          echo "Repository:"
+          echo "Repository structure:"
           pwd
           ls -la
 
-          echo "Gradle project files:"
+          echo "Searching for Gradle projects:"
           find . -maxdepth 7 \
             \( -name settings.gradle -o -name settings.gradle.kts \) \
             -not -path '*/.gradle/*' \
             -print
 
-      # 3. Find Gradle project automatically
+      # 3. Locate Gradle project
       - name: Locate Gradle project
         id: project
         shell: bash
@@ -69,7 +69,7 @@ jobs:
             exit 1
           fi
 
-          echo "Project directory: $PROJECT_DIR"
+          echo "Found project: $PROJECT_DIR"
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
       # 4. Set up Java 17
@@ -79,15 +79,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # 5. Set up Gradle
+      # 5. Set up Gradle with cache
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+          cache-cleanup: on-success
 
       # 6. Set up Android SDK
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      # 7. Install Android SDK
+      # 7. Install Android SDK packages
       - name: Install Android SDK packages
         shell: bash
         run: |
@@ -96,33 +99,84 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      # 8. Accept Android SDK licenses
+      # 8. Accept Android licenses
       - name: Accept Android licenses
         shell: bash
         run: |
           yes | sdkmanager --licenses || true
 
-      # 9. Prepare Gradle
-      - name: Prepare Gradle
+      # 9. Configure Gradle
+      - name: Configure Gradle
         working-directory: ${{ steps.project.outputs.dir }}
         shell: bash
         run: |
-          chmod +x ./gradlew
-          ./gradlew --version
+          mkdir -p ~/.gradle
 
-      # 10. Run unit tests
+          cat >> ~/.gradle/gradle.properties <<'EOF'
+          org.gradle.caching=true
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          systemProp.http.connectionTimeout=120000
+          systemProp.http.socketTimeout=120000
+          systemProp.https.connectionTimeout=120000
+          systemProp.https.socketTimeout=120000
+          EOF
+
+          chmod +x ./gradlew
+
+      # 10. Check Gradle
+      - name: Check Gradle
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: ./gradlew --version
+
+      # 11. Run tests with retries
       - name: Run unit tests
         working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
         run: |
-          ./gradlew testDebugUnitTest --stacktrace
+          for attempt in 1 2 3; do
+            echo "Test attempt $attempt of 3"
 
-      # 11. Build debug APK
+            if ./gradlew testDebugUnitTest \
+              --stacktrace \
+              --no-daemon; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Waiting before retry..."
+              sleep $((attempt * 30))
+            fi
+          done
+
+          echo "::error::Tests failed after 3 attempts"
+          exit 1
+
+      # 12. Build APK with retries
       - name: Build Debug APK
         working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
         run: |
-          ./gradlew assembleDebug --stacktrace
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt of 3"
 
-      # 12. Verify APK
+            if ./gradlew assembleDebug \
+              --stacktrace \
+              --no-daemon; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Waiting before retry..."
+              sleep $((attempt * 30))
+            fi
+          done
+
+          echo "::error::APK build failed after 3 attempts"
+          exit 1
+
+      # 13. Verify APK
       - name: Verify APK
         working-directory: ${{ steps.project.outputs.dir }}
         shell: bash
@@ -130,17 +184,18 @@ jobs:
           APK="app/build/outputs/apk/debug/app-debug.apk"
 
           if [ ! -f "$APK" ]; then
-            echo "::error::APK file not found"
+            echo "::error::APK not found"
             find . -path "*/build/outputs/apk/*" -type f
             exit 1
           fi
 
-          echo "APK successfully created"
+          echo "APK successfully created:"
           ls -lh "$APK"
 
+          echo "SHA256:"
           sha256sum "$APK"
 
-      # 13. Upload APK
+      # 14. Upload APK
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -149,15 +204,15 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # 14. Build summary
+      # 15. Build summary
       - name: Build summary
         if: success()
         shell: bash
         run: |
-          echo "## Pressure Diary APK Build" >> "$GITHUB_STEP_SUMMARY"
+          echo "# Pressure Diary APK Build" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Status: SUCCESS" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Android SDK: 36" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Java: 17" >> "$GITHUB_STEP_SUMMARY"
-          echo "- APK: Pressure Diary" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Artifact: PressureDiary-2.6-APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "Status: SUCCESS" >> "$GITHUB_STEP_SUMMARY"
+          echo "Android SDK: 36" >> "$GITHUB_STEP_SUMMARY"
+          echo "Java: 17" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK: Pressure Diary" >> "$GITHUB_STEP_SUMMARY"
+          echo "Artifact: PressureDiary-2.6-APK" >> "$GITHUB_STEP_SUMMARY"
